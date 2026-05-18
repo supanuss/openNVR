@@ -39,6 +39,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     };
 
+    let tenant_id = uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000001").unwrap();
+    let site_id = uuid::Uuid::parse_str("00000000-0000-0000-0000-000000000002").unwrap();
+
+    sqlx::query(
+        "INSERT INTO tenants (id, name, status) VALUES ($1, 'Default Tenant', 'active') ON CONFLICT (id) DO NOTHING"
+    )
+    .bind(tenant_id)
+    .execute(&pool)
+    .await?;
+
+    sqlx::query(
+        "INSERT INTO sites (id, tenant_id, name, timezone, status) VALUES ($1, $2, 'Default Site', 'UTC', 'active') ON CONFLICT (id) DO NOTHING"
+    )
+    .bind(site_id)
+    .bind(tenant_id)
+    .execute(&pool)
+    .await?;
+
     let shared_state = Arc::new(AppState { db: pool });
 
     let app = Router::new()

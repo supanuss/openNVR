@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 type Camera = {
   id: string;
+  tenant_id?: string;
+  site_id?: string;
   name: string;
   rtsp_main_url: string;
   enabled: boolean;
@@ -537,21 +539,195 @@ export default function Dashboard() {
   const [playbackOffset, setPlaybackOffset] = useState(0);
   const [recordingsLoading, setRecordingsLoading] = useState(false);
 
-  useEffect(() => {
-    // Fetch cameras from VMS API
-    fetch("http://localhost:3000/api/v1/cameras")
+  // Modal & Dropdown states
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingCamera, setEditingCamera] = useState<Camera | null>(null);
+  const [deletingCamera, setDeletingCamera] = useState<Camera | null>(null);
+  const [activeMenuCameraId, setActiveMenuCameraId] = useState<string | null>(null);
+
+  // Form states
+  const [formName, setFormName] = useState("");
+  const [formRtspUrl, setFormRtspUrl] = useState("");
+  const [formEnabled, setFormEnabled] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [formSubmitting, setFormSubmitting] = useState(false);
+
+  const fetchCameras = () => {
+    return fetch("http://localhost:3000/api/v1/cameras")
       .then((res) => res.json())
       .then((data: Camera[]) => {
         const unique = uniqueCameras(data);
         setCameras(unique);
-        setSelectedCameraId((current) => current ?? unique[0]?.id ?? null);
+        setSelectedCameraId((current) => {
+          if (current && unique.some((c) => c.id === current)) {
+            return current;
+          }
+          return unique[0]?.id ?? null;
+        });
         setLoading(false);
       })
       .catch((err) => {
         console.error("Failed to fetch cameras", err);
         setLoading(false);
       });
+  };
+
+  useEffect(() => {
+    fetchCameras();
   }, []);
+
+  useEffect(() => {
+    const handleOutsideClick = () => {
+      setActiveMenuCameraId(null);
+    };
+    window.addEventListener("click", handleOutsideClick);
+    return () => window.removeEventListener("click", handleOutsideClick);
+  }, []);
+
+  const validateRtspUrl = (url: string): boolean => {
+    const trimmed = url.trim();
+    if (!trimmed) {
+      setFormError("RTSP URL is required");
+      return false;
+    }
+    const lower = trimmed.toLowerCase();
+    if (!lower.startsWith("rtsp://") && !lower.startsWith("rtsps://")) {
+      setFormError("RTSP URL must start with 'rtsp://' or 'rtsps://'");
+      return false;
+    }
+    setFormError(null);
+    return true;
+  };
+
+  const handleOpenAddModal = () => {
+    setFormName("");
+    setFormRtspUrl("");
+    setFormEnabled(true);
+    setFormError(null);
+    setIsAddModalOpen(true);
+  };
+
+  const handleOpenEditModal = (cam: Camera) => {
+    setFormName(cam.name);
+    setFormRtspUrl(cam.rtsp_main_url);
+    setFormEnabled(cam.enabled);
+    setFormError(null);
+    setEditingCamera(cam);
+  };
+
+  const handleAddCamera = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validateRtspUrl(formRtspUrl)) {
+      return;
+    }
+    if (!formName.trim()) {
+      setFormError("Camera name is required");
+      return;
+    }
+
+    setFormSubmitting(true);
+    setFormError(null);
+
+    const firstCamera = cameras[0];
+    const tenant_id = firstCamera?.tenant_id || "00000000-0000-0000-0000-000000000001";
+    const site_id = firstCamera?.site_id || "00000000-0000-0000-0000-000000000002";
+
+    try {
+      const response = await fetch("http://localhost:3000/api/v1/cameras", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          tenant_id,
+          site_id,
+          name: formName.trim(),
+          rtsp_main_url: formRtspUrl.trim(),
+        }),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || `Failed to add camera (HTTP ${response.status})`);
+      }
+
+      await fetchCameras();
+      setIsAddModalOpen(false);
+    } catch (err) {
+      console.error(err);
+      setFormError(err instanceof Error ? err.message : "An unexpected error occurred");
+    } finally {
+      setFormSubmitting(false);
+    }
+  };
+
+  const handleEditCamera = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingCamera) {
+      return;
+    }
+    if (!validateRtspUrl(formRtspUrl)) {
+      return;
+    }
+    if (!formName.trim()) {
+      setFormError("Camera name is required");
+      return;
+    }
+
+    setFormSubmitting(true);
+    setFormError(null);
+
+    try {
+      const response = await fetch(`http://localhost:3000/api/v1/cameras/${editingCamera.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: formName.trim(),
+          rtsp_main_url: formRtspUrl.trim(),
+          enabled: formEnabled,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || `Failed to update camera (HTTP ${response.status})`);
+      }
+
+      await fetchCameras();
+      setEditingCamera(null);
+    } catch (err) {
+      console.error(err);
+      setFormError(err instanceof Error ? err.message : "An unexpected error occurred");
+    } finally {
+      setFormSubmitting(false);
+    }
+  };
+
+  const handleDeleteCamera = async () => {
+    if (!deletingCamera) {
+      return;
+    }
+
+    setFormSubmitting(true);
+    setFormError(null);
+
+    try {
+      const response = await fetch(`http://localhost:3000/api/v1/cameras/${deletingCamera.id}`, {
+        method: "DELETE",
+      });
+
+      if (!response.ok) {
+        const errorText = await response.text();
+        throw new Error(errorText || `Failed to delete camera (HTTP ${response.status})`);
+      }
+
+      await fetchCameras();
+      setDeletingCamera(null);
+    } catch (err) {
+      console.error(err);
+      alert(err instanceof Error ? err.message : "Failed to delete camera");
+    } finally {
+      setFormSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     if (view !== "recordings" || !selectedCameraId) {
@@ -660,7 +836,10 @@ export default function Dashboard() {
                 <h2 className="text-3xl font-semibold tracking-tight">Live Cameras</h2>
                 <p className="text-gray-400 mt-1">Monitor all streams in real time.</p>
               </div>
-              <button className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-sm font-medium transition-all shadow-lg shadow-blue-500/25 active:scale-95">
+              <button
+                onClick={handleOpenAddModal}
+                className="px-4 py-2 rounded-full bg-blue-600 hover:bg-blue-500 text-sm font-medium transition-all shadow-lg shadow-blue-500/25 active:scale-95"
+              >
                 + Add Camera
               </button>
             </div>
@@ -702,11 +881,44 @@ export default function Dashboard() {
                         <h3 className="font-semibold text-gray-100 text-lg">{cam.name}</h3>
                         <p className="text-sm text-gray-500 font-mono mt-1 max-w-[200px] truncate" title={cam.rtsp_main_url}>{cam.rtsp_main_url}</p>
                       </div>
-                      <button className="w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 flex items-center justify-center transition-colors text-gray-400 hover:text-white">
-                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
-                        </svg>
-                      </button>
+                      <div className="relative">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveMenuCameraId((current) => current === cam.id ? null : cam.id);
+                          }}
+                          className="w-8 h-8 rounded-full bg-gray-800 hover:bg-gray-700 flex items-center justify-center transition-colors text-gray-400 hover:text-white"
+                        >
+                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 5v.01M12 12v.01M12 19v.01M12 6a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2zm0 7a1 1 0 110-2 1 1 0 010 2z" />
+                          </svg>
+                        </button>
+                        
+                        {activeMenuCameraId === cam.id && (
+                          <div className="absolute right-0 mt-2 w-32 rounded-lg bg-gray-800 border border-gray-750 shadow-xl z-30 overflow-hidden" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleOpenEditModal(cam);
+                                setActiveMenuCameraId(null);
+                              }}
+                              className="w-full px-4 py-2 text-left text-sm text-gray-200 hover:bg-gray-700 transition-colors"
+                            >
+                              Edit Camera
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDeletingCamera(cam);
+                                setActiveMenuCameraId(null);
+                              }}
+                              className="w-full px-4 py-2 text-left text-sm text-red-400 hover:bg-red-950/30 transition-colors border-t border-gray-700"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
                     </div>
                     
                     {/* Overlay gradient on hover */}
@@ -812,6 +1024,166 @@ export default function Dashboard() {
           </div>
         )}
       </main>
+
+      {/* Add Camera Modal */}
+      {isAddModalOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setIsAddModalOpen(false)}>
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-bold tracking-tight text-white mb-4">Add New Camera</h3>
+            <form onSubmit={handleAddCamera}>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Camera Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="e.g. Office Entrance"
+                    className="w-full px-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-sm text-gray-200 focus:border-blue-500 focus:outline-none transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">RTSP URL</label>
+                  <input
+                    type="text"
+                    required
+                    value={formRtspUrl}
+                    onChange={(e) => {
+                      setFormRtspUrl(e.target.value);
+                      if (formError) {
+                        setFormError(null);
+                      }
+                    }}
+                    placeholder="rtsp://username:password@ip_address:port/path"
+                    className="w-full px-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-sm text-gray-200 focus:border-blue-500 focus:outline-none transition-colors"
+                  />
+                </div>
+                {formError && (
+                  <p className="text-xs text-red-400 mt-1">{formError}</p>
+                )}
+              </div>
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={formSubmitting}
+                  onClick={() => setIsAddModalOpen(false)}
+                  className="px-4 py-2 text-sm text-gray-400 hover:text-gray-200 font-medium transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={formSubmitting}
+                  className="px-5 py-2 text-sm bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-full transition-all shadow-lg shadow-blue-500/20 active:scale-95 disabled:opacity-50"
+                >
+                  {formSubmitting ? "Adding..." : "Add Camera"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Camera Modal */}
+      {editingCamera && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setEditingCamera(null)}>
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-bold tracking-tight text-white mb-4">Edit Camera</h3>
+            <form onSubmit={handleEditCamera}>
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Camera Name</label>
+                  <input
+                    type="text"
+                    required
+                    value={formName}
+                    onChange={(e) => setFormName(e.target.value)}
+                    placeholder="e.g. Office Entrance"
+                    className="w-full px-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-sm text-gray-200 focus:border-blue-500 focus:outline-none transition-colors"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">RTSP URL</label>
+                  <input
+                    type="text"
+                    required
+                    value={formRtspUrl}
+                    onChange={(e) => {
+                      setFormRtspUrl(e.target.value);
+                      if (formError) {
+                        setFormError(null);
+                      }
+                    }}
+                    placeholder="rtsp://username:password@ip_address:port/path"
+                    className="w-full px-3 py-2 bg-gray-950 border border-gray-800 rounded-lg text-sm text-gray-200 focus:border-blue-500 focus:outline-none transition-colors"
+                  />
+                </div>
+                <div className="flex items-center justify-between py-2">
+                  <span className="text-sm font-medium text-gray-300">Camera Enabled</span>
+                  <button
+                    type="button"
+                    onClick={() => setFormEnabled(!formEnabled)}
+                    className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${formEnabled ? "bg-blue-600" : "bg-gray-700"}`}
+                  >
+                    <span className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${formEnabled ? "translate-x-6" : "translate-x-1"}`} />
+                  </button>
+                </div>
+                {formError && (
+                  <p className="text-xs text-red-400 mt-1">{formError}</p>
+                )}
+              </div>
+              <div className="mt-6 flex justify-end gap-3">
+                <button
+                  type="button"
+                  disabled={formSubmitting}
+                  onClick={() => setEditingCamera(null)}
+                  className="px-4 py-2 text-sm text-gray-400 hover:text-gray-200 font-medium transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={formSubmitting}
+                  className="px-5 py-2 text-sm bg-blue-600 hover:bg-blue-500 text-white font-medium rounded-full transition-all shadow-lg shadow-blue-500/20 active:scale-95 disabled:opacity-50"
+                >
+                  {formSubmitting ? "Saving..." : "Save Changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Camera Confirmation Modal */}
+      {deletingCamera && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setDeletingCamera(null)}>
+          <div className="bg-gray-900 border border-gray-800 rounded-2xl p-6 w-full max-w-md shadow-2xl relative animate-in fade-in zoom-in-95 duration-200" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-xl font-bold tracking-tight text-white mb-2">Delete Camera</h3>
+            <p className="text-sm text-gray-400 mb-6">
+              Are you sure you want to delete <span className="font-semibold text-gray-200">"{deletingCamera.name}"</span>? This action cannot be undone.
+            </p>
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                disabled={formSubmitting}
+                onClick={() => setDeletingCamera(null)}
+                className="px-4 py-2 text-sm text-gray-400 hover:text-gray-200 font-medium transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={formSubmitting}
+                onClick={handleDeleteCamera}
+                className="px-5 py-2 text-sm bg-red-600 hover:bg-red-500 text-white font-medium rounded-full transition-all shadow-lg shadow-red-500/20 active:scale-95 disabled:opacity-50"
+              >
+                {formSubmitting ? "Deleting..." : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
