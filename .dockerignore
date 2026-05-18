@@ -1,0 +1,5 @@
+recordings/
+target/
+**/node_modules/
+**/.next/
+opennvr-screenshot*.png

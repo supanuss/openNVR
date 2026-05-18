@@ -1,0 +1,113 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: opennvr_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: opennvr
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d
+    restart: unless-stopped
+
+  vms-api:
+    build:
+      context: .
+      dockerfile: docker/monolithic.Dockerfile
+      target: vms-api
+    container_name: opennvr_vms_api
+    environment:
+      - DATABASE_URL=postgres://postgres:password@postgres:5432/opennvr
+    ports:
+      - "3000:3000"
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  recorder-agent:
+    build:
+      context: .
+      dockerfile: docker/monolithic.Dockerfile
+      target: recorder-agent
+    container_name: opennvr_recorder_agent
+    environment:
+      - DATABASE_URL=postgres://postgres:password@postgres:5432/opennvr
+      - RTSP_URL=rtsp://admin:Security%40Pitch@192.168.60.22:554/snl/live/1/1
+    volumes:
+      - ./recordings:/app/recordings
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  playback-service:
+    build:
+      context: .
+      dockerfile: docker/monolithic.Dockerfile
+      target: playback-service
+    container_name: opennvr_playback_service
+    environment:
+      - DATABASE_URL=postgres://postgres:password@postgres:5432/opennvr
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./recordings:/app/recordings
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  edge-agent:
+    build:
+      context: .
+      dockerfile: docker/monolithic.Dockerfile
+      target: edge-agent
+    container_name: opennvr_edge_agent
+    environment:
+      - CLOUD_WSS_URL=ws://vms-api:3000/api/v1/edge/connect
+    depends_on:
+      - vms-api
+    restart: unless-stopped
+
+  janus:
+    image: canyan/janus-gateway:latest
+    container_name: opennvr_janus
+    ports:
+      - "8088:8088" # HTTP API
+      - "8188:8188" # WebSocket
+      - "8089:8089" # HTTPS
+      - "10000-10050:10000-10050/udp" # RTP ports
+    command: ["janus", "--rtp-port-range=10000-10050", "--nat-1-1=127.0.0.1"]
+    restart: unless-stopped
+
+  stream-orchestrator:
+    build:
+      context: .
+      dockerfile: docker/monolithic.Dockerfile
+      target: stream-orchestrator
+    container_name: opennvr_stream_orchestrator
+    environment:
+      - DATABASE_URL=postgres://postgres:password@postgres:5432/opennvr
+      - JANUS_INTERNAL_URL=http://janus:8088/janus
+      - JANUS_PUBLIC_URL=http://localhost:8088/janus
+    ports:
+      - "3003:3003"
+    depends_on:
+      - postgres
+      - janus
+    restart: unless-stopped
+
+  web-ui:
+    build:
+      context: .
+      dockerfile: docker/web-ui.Dockerfile
+    container_name: opennvr_web_ui
+    ports:
+      - "3002:3000"
+    depends_on:
+      - vms-api
+    restart: unless-stopped
+
+volumes:
+  postgres_data:

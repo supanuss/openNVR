@@ -1,0 +1,9 @@
+[workspace]
+members = [
+    "vms-api",
+    "recorder-agent",
+    "stream-orchestrator",
+    "playback-service",
+    "common", "edge-agent",
+]
+resolver = "2"
