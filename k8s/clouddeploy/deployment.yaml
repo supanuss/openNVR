@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: clouddeploy
+  namespace: opennvr
+  labels:
+    app: clouddeploy
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: clouddeploy
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: clouddeploy
+    spec:
+      containers:
+        - name: clouddeploy
+          image: opennvr/clouddeploy:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3001
+              name: ws
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: opennvr-db-credentials
+                  key: database_url
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "1024Mi"
+          livenessProbe:
+            tcpSocket:
+              port: 3001
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket:
+              port: 3001
+            initialDelaySeconds: 5
+            periodSeconds: 10

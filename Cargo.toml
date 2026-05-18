@@ -4,6 +4,6 @@ members = [
     "recorder-agent",
     "stream-orchestrator",
     "playback-service",
-    "common", "edge-agent",
+    "common", "edge-agent", "p2p-webrtc-agent", "clouddeploy",
 ]
 resolver = "2"

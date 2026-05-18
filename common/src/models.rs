@@ -37,6 +37,7 @@ pub struct Camera {
     pub enabled: bool,
     pub recording_enabled: bool,
     pub ai_enabled: bool,
+    pub retention_days: i32,
     pub created_at: Option<DateTime<Utc>>,
     pub updated_at: Option<DateTime<Utc>>,
 }

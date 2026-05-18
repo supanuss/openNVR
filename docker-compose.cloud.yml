@@ -1,0 +1,57 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: opennvr_cloud_postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: opennvr
+    ports:
+      - "5432:5432"
+    volumes:
+      - cloud_postgres_data:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d
+    restart: unless-stopped
+
+  vms-api:
+    build:
+      context: .
+      dockerfile: docker/monolithic.Dockerfile
+      target: vms-api
+    container_name: opennvr_vms_api
+    environment:
+      - DATABASE_URL=postgres://postgres:password@postgres:5432/opennvr
+    ports:
+      - "3000:3000"
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  clouddeploy:
+    build:
+      context: .
+      dockerfile: docker/monolithic.Dockerfile
+      target: clouddeploy
+    container_name: opennvr_cloud_signaling
+    environment:
+      - DATABASE_URL=postgres://postgres:password@postgres:5432/opennvr
+    ports:
+      - "3001:3001"
+    depends_on:
+      - postgres
+    restart: unless-stopped
+
+  web-ui:
+    build:
+      context: .
+      dockerfile: docker/web-ui.Dockerfile
+    container_name: opennvr_web_ui
+    ports:
+      - "80:3000"
+    depends_on:
+      - vms-api
+      - clouddeploy
+    restart: unless-stopped
+
+volumes:
+  cloud_postgres_data:

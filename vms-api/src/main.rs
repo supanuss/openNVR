@@ -118,6 +118,7 @@ struct CreateCameraDto {
     site_id: Uuid,
     name: String,
     rtsp_main_url: String,
+    retention_days: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -125,6 +126,7 @@ struct UpdateCameraDto {
     name: Option<String>,
     rtsp_main_url: Option<String>,
     enabled: Option<bool>,
+    retention_days: Option<i32>,
 }
 
 async fn get_camera(
@@ -150,8 +152,8 @@ async fn create_camera(
     let new_id = Uuid::new_v4();
     let camera = sqlx::query_as::<_, Camera>(
         r#"
-        INSERT INTO cameras (id, tenant_id, site_id, name, rtsp_main_url)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO cameras (id, tenant_id, site_id, name, rtsp_main_url, retention_days)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING *
         "#
     )
@@ -160,6 +162,7 @@ async fn create_camera(
     .bind(payload.site_id)
     .bind(payload.name)
     .bind(payload.rtsp_main_url)
+    .bind(payload.retention_days.unwrap_or(7))
     .fetch_one(&state.db)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
@@ -179,14 +182,16 @@ async fn update_camera(
             name = COALESCE($1, name),
             rtsp_main_url = COALESCE($2, rtsp_main_url),
             enabled = COALESCE($3, enabled),
+            retention_days = COALESCE($4, retention_days),
             updated_at = now()
-        WHERE id = $4
+        WHERE id = $5
         RETURNING *
         "#
     )
     .bind(payload.name)
     .bind(payload.rtsp_main_url)
     .bind(payload.enabled)
+    .bind(payload.retention_days)
     .bind(camera_id)
     .fetch_one(&state.db)
     .await

@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: clouddeploy-svc
+  namespace: opennvr
+  labels:
+    app: clouddeploy
+spec:
+  type: ClusterIP
+  selector:
+    app: clouddeploy
+  ports:
+    - name: ws
+      protocol: TCP
+      port: 3001
+      targetPort: 3001

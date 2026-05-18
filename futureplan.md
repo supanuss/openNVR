@@ -182,6 +182,23 @@ Acceptance criteria:
 - edge-agent ต่อ cloud/control API แล้ว reconnect เองได้
 - command จาก control plane ถูก validate ก่อนทำงาน
 
+## Phase 9.5: Edge WebRTC P2P Data Plane (Pending Implementation)
+
+เป้าหมาย: ทำให้ Edge สามารถสตรีมวิดีโอ Live และ Playback ทะลุแบบ P2P ไปยัง Browser ได้โดยตรง (VPS ไม่แบก Bandwidth) ตาม Requirement ใหม่
+
+งานที่ต้องทำ:
+
+- ผูก Signal `on-negotiation-needed` และ `on-ice-candidate` ของ `webrtcbin` ใน `p2p-webrtc-agent` ให้ทำงานร่วมกับ Rust
+- นำ SDP Offer และ ICE Candidate ส่งกลับไปที่ Cloud ผ่าน WebSocket (`edge-agent`)
+- เพิ่มลอจิก Transcode วิดีโอย้อนหลัง (Playback) จาก H.265 ให้กลายเป็น H.264 ก่อนส่งเข้า `webrtcbin` สำหรับ Browser ที่ไม่รองรับ H.265
+- รวบรวมและส่ง Metrics ประจำเครื่อง (เช่น `camera_fps`, `disk_free_bytes`, `recording_gap_total`) กลับไปยัง VPS อย่างสม่ำเสมอ
+
+Acceptance criteria:
+
+- ผู้ใช้สามารถเปิดดู Live และ Playback ผ่าน Cloud โดยใช้การเชื่อมต่อ P2P สำเร็จ
+- Browser ที่ไม่รองรับ H.265 สามารถดู Playback ที่ถูกบันทึกเป็น H.265 ได้ผ่านการ Transcode
+- VPS ได้รับข้อมูล Health/Metrics จาก Edge เครื่องนั้นๆ
+
 ## Phase 10: AI Ready Pipeline
 
 เป้าหมาย: เตรียมข้อมูลให้ AI worker ในอนาคต

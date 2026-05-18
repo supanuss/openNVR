@@ -30,6 +30,8 @@ COPY recorder-agent recorder-agent
 COPY stream-orchestrator stream-orchestrator
 COPY playback-service playback-service
 COPY edge-agent edge-agent
+COPY p2p-webrtc-agent p2p-webrtc-agent
+COPY clouddeploy clouddeploy
 
 # Build all workspace members
 RUN cargo build --release
@@ -91,3 +93,12 @@ RUN apt-get update && apt-get install -y \
 WORKDIR /app
 COPY --from=builder /usr/src/app/target/release/recorder-agent /app/recorder-agent
 CMD ["./recorder-agent"]
+
+# -------------------------
+# clouddeploy Stage
+# -------------------------
+FROM debian:bullseye-slim AS clouddeploy
+RUN apt-get update && apt-get install -y ca-certificates libssl1.1 && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=builder /usr/src/app/target/release/clouddeploy /app/clouddeploy
+CMD ["./clouddeploy"]
